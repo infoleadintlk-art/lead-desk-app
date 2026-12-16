@@ -20,7 +20,7 @@ Public key: see `src/common.rs`.
 
 ## Build 2 (2026-12-16)
 - App name `LeadDesk` (no space, so the link scheme is a valid `leaddesk://`).
-- New custom-client signing key; public key `gGV2iMHvflw8c+Rrrb3FqVXm31dsF0E6DYS5Bwl5m50=` in `src/common.rs`.
+- New custom-client signing key; public key `TBKCkmAGUUMkJqsTqJCr+dw4jR0qry01RMRJzLuRLpQ=` in `src/common.rs`.
   The private key existed only in memory while signing `custom.txt` and was never saved.
 - Locked settings added: no LAN discovery, no direct IP access, no remote config changes,
   ID cannot be changed, deep links cannot set a server or password, no RustDesk update checks.

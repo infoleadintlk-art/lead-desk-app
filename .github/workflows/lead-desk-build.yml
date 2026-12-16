@@ -305,14 +305,15 @@ jobs:
           mv "$APP/Contents/MacOS/RustDesk" "$APP/Contents/MacOS/LeadDesk"
           test -x "$APP/Contents/MacOS/service"
           PL="$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable LeadDesk" -c "Set :CFBundleName LeadDesk" \
+          /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable LeadDesk" -c "Set :CFBundleName LeadDesk" -c "Set :CFBundleIdentifier com.leadintlk.leaddesk" \
             -c "Set :CFBundleURLTypes:0:CFBundleURLSchemes:0 leaddesk" "$PL"
           /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Lead Desk" "$PL" || \
             /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Lead Desk" "$PL"
           # read by load_custom_client() from Contents/Resources on macOS
           cp ./lead-desk/custom.txt "$APP/Contents/Resources/custom.txt"
           # renaming and adding a file break the build's seal; seal again (ad-hoc, no Apple account)
-          codesign --force --deep --sign - --preserve-metadata=entitlements "$APP"
+          codesign --force --deep --sign - --preserve-metadata=entitlements,requirements,flags,runtime "$APP"
+          codesign -dv --verbose=4 "$APP" 2>&1 | tee /tmp/cs.txt; grep -q "runtime" /tmp/cs.txt
           codesign --verify --deep --strict --verbose=2 "$APP"
           cmp ./lead-desk/custom.txt "$APP/Contents/Resources/custom.txt"
           /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" "$PL"

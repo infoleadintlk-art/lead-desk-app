@@ -2210,7 +2210,11 @@ pub fn prepare_custom_client_update() -> ResultType<bool> {
     Ok(true)
 }
 
+#[allow(unreachable_code)]
 pub fn get_license_from_exe_name() -> ResultType<CustomServer> {
+    // Lead Desk: server, key and api come only from the signed custom.txt / built-in defaults,
+    // never from the exe file name or RUSTDESK_APPNAME (a renamed exe could point us elsewhere).
+    bail!("Lead Desk: server settings only from the signed client config");
     let mut exe = std::env::current_exe()?.to_str().unwrap_or("").to_owned();
     // if defined portable appname entry, replace original executable name with it.
     if let Ok(portable_exe) = std::env::var(PORTABLE_APPNAME_RUNTIME_ENV_KEY) {

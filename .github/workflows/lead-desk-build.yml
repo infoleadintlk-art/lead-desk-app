@@ -312,8 +312,10 @@ jobs:
           # read by load_custom_client() from Contents/Resources on macOS
           cp ./lead-desk/custom.txt "$APP/Contents/Resources/custom.txt"
           # renaming and adding a file break the build's seal; seal again (ad-hoc, no Apple account)
-          codesign --force --deep --sign - --preserve-metadata=entitlements,flags,runtime "$APP"
-          codesign -dv --verbose=4 "$APP" 2>&1 | tee /tmp/cs.txt; grep -q "runtime" /tmp/cs.txt
+          # plain ad-hoc (no hardened-runtime flag): ad-hoc code has no Team ID, so library validation
+          # under hardened runtime could refuse our own dylibs at launch
+          codesign --force --deep --sign - "$APP"
+          codesign -dv --verbose=4 "$APP" 2>&1 | head -20
           codesign --verify --deep --strict --verbose=2 "$APP"
           cmp ./lead-desk/custom.txt "$APP/Contents/Resources/custom.txt"
           /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" "$PL"

@@ -17,3 +17,15 @@ Signed with an Ed25519 key made once on 2026-12-16. The private key was **delete
 can sign a different config for this build. To change the config: make a new key pair, put the new public key in
 `src/common.rs` (`read_custom_client`, `KEY`), sign the new JSON, commit both, build a new release.
 Public key: see `src/common.rs`.
+
+## Build 2 (2026-12-16)
+- App name `LeadDesk` (no space, so the link scheme is a valid `leaddesk://`).
+- New custom-client signing key; public key `gGV2iMHvflw8c+Rrrb3FqVXm31dsF0E6DYS5Bwl5m50=` in `src/common.rs`.
+  The private key existed only in memory while signing `custom.txt` and was never saved.
+- Locked settings added: no LAN discovery, no direct IP access, no remote config changes,
+  ID cannot be changed, deep links cannot set a server or password, no RustDesk update checks.
+- Defaults: adaptive view, new connections open in tabs, light theme.
+- Lead International logo and icons (Windows .ico, macOS .icns, tray), accent colour #2C6BE8 from the design.
+- Windows exe metadata: product "Lead Desk".
+- Upstream image files (png/svg) that the first import missed because of `.gitignore` are now tracked.
+- Only one workflow can run: `lead-desk-build.yml`, by hand. All push/PR/schedule workflows were removed.

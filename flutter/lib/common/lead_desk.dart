@@ -3,6 +3,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -58,9 +60,10 @@ void leadForgetThumb(String peerId) {
 }
 
 final Set<String> _autoShotSessions = {};
+final Map<String, int> _thumbStamps = {};
 
 /// A few seconds after the first frame, ask the remote side for one screenshot.
-/// The answer is stored as the card picture without showing any dialog.
+/// The answer is stored (small, 480 px wide) as the card picture without any dialog.
 void leadScheduleThumb(FFI ffi) {
   Timer(const Duration(seconds: 4), () {
     try {
@@ -72,7 +75,14 @@ void leadScheduleThumb(FFI ffi) {
       final display = ffi.ffiModel.pi.currentDisplay;
       if (display == kAllDisplayValue) return;
       if (ffi.ffiModel.timerScreenshot != null) return;
-      _autoShotSessions.add(sid.toString());
+      final key = sid.toString();
+      _autoShotSessions.add(key);
+      // Blocks the manual "Take screenshot" while ours is pending, and gives up after 10 s,
+      // so a lost answer can never swallow the user's own screenshot later.
+      ffi.ffiModel.timerScreenshot = Timer(const Duration(seconds: 10), () {
+        ffi.ffiModel.timerScreenshot = null;
+        _autoShotSessions.remove(key);
+      });
       bind.sessionTakeScreenshot(sessionId: sid, display: display);
     } catch (e) {
       debugPrint('Lead Desk: thumbnail request failed: $e');
@@ -93,29 +103,53 @@ bool leadTakeAutoShot(SessionID sessionId, String peerId, String msg) {
       bind.sessionHandleScreenshot(sessionId: sessionId, action: '2');
       return;
     }
-    final path =
-        '$dir${Platform.pathSeparator}thumb_${_safeId(peerId)}.png';
-    final res =
-        await bind.sessionHandleScreenshot(sessionId: sessionId, action: '0:$path');
-    if (res.isNotEmpty) {
-      debugPrint('Lead Desk: thumbnail not saved: $res');
+    final finalPath = '$dir${Platform.pathSeparator}thumb_${_safeId(peerId)}.png';
+    final partPath = '$finalPath.part';
+    final part = File(partPath);
+    try {
+      final res = await bind.sessionHandleScreenshot(
+          sessionId: sessionId, action: '0:$partPath');
+      if (res.isNotEmpty || !part.existsSync()) return;
+      // keep only a small copy: decode at 480 px wide and re-encode
+      final codec = await ui.instantiateImageCodec(await part.readAsBytes(),
+          targetWidth: 480);
+      final frame = await codec.getNextFrame();
+      final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+      frame.image.dispose();
+      if (png == null) return;
+      final small = File('$finalPath.small');
+      await small.writeAsBytes(png.buffer.asUint8List(), flush: true);
+      await small.rename(finalPath);
+    } catch (e) {
+      debugPrint('Lead Desk: thumbnail not saved: $e');
+    } finally {
+      try {
+        if (part.existsSync()) part.deleteSync();
+      } catch (_) {}
     }
   }();
   return true;
 }
 
 /// The picture for a peer card: the saved screen picture, else [fallback].
-Widget leadThumbOr(String peerId, Widget fallback) {
-  final f = leadThumbFile(peerId);
-  if (f == null) return fallback;
+Widget leadThumbOr(String peerId, File? file, Widget fallback) {
+  if (file == null) return fallback;
   int stamp = 0;
   try {
-    stamp = f.lastModifiedSync().millisecondsSinceEpoch;
-  } catch (_) {}
+    stamp = file.lastModifiedSync().millisecondsSinceEpoch;
+  } catch (_) {
+    return fallback;
+  }
+  final last = _thumbStamps[peerId];
+  if (last != null && last != stamp) {
+    ResizeImage(FileImage(file), width: 480).evict();
+  }
+  _thumbStamps[peerId] = stamp;
   return Image.file(
-    f,
+    file,
     key: ValueKey('$peerId-$stamp'),
     fit: BoxFit.cover,
+    alignment: Alignment.topCenter,
     width: double.infinity,
     height: double.infinity,
     cacheWidth: 480,
@@ -127,10 +161,46 @@ Widget leadThumbOr(String peerId, Widget fallback) {
 // ---------------------------------------------------------------- background
 
 final ValueNotifier<File?> leadBackground = ValueNotifier<File?>(null);
+int _bgStamp = 0;
 
 bool _isOurUrl(String url) {
   final u = Uri.tryParse(url);
   return u != null && u.scheme == 'https' && u.host == kLeadBgHost && !u.hasPort;
+}
+
+/// GET without following redirects, stopping as soon as [maxBytes] is passed.
+Future<Uint8List?> _fetchLimited(http.Client c, String url, int maxBytes) async {
+  if (!_isOurUrl(url)) return null;
+  final req = http.Request('GET', Uri.parse(url))..followRedirects = false;
+  final resp = await c.send(req).timeout(const Duration(seconds: 20));
+  if (resp.statusCode != 200) return null;
+  if ((resp.contentLength ?? 0) > maxBytes) return null;
+  final out = BytesBuilder(copy: false);
+  await for (final chunk in resp.stream.timeout(const Duration(seconds: 30))) {
+    out.add(chunk);
+    if (out.length > maxBytes) return null;
+  }
+  return out.takeBytes();
+}
+
+bool _looksLikeImage(Uint8List b) {
+  if (b.length < 12) return false;
+  final png = b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47;
+  final jpg = b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF;
+  final webp = b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 &&
+      b[8] == 0x57 && b[9] == 0x45 && b[10] == 0x42 && b[11] == 0x50;
+  return png || jpg || webp;
+}
+
+Future<void> _showBackground(File f) async {
+  try {
+    _bgStamp = f.lastModifiedSync().millisecondsSinceEpoch;
+  } catch (_) {
+    return;
+  }
+  await FileImage(f).evict();
+  leadBackground.value = null;
+  leadBackground.value = f;
 }
 
 /// Downloads the admin-chosen background (set in Lead SaaS) and keeps the last
@@ -139,35 +209,27 @@ Future<void> leadRefreshBackground() async {
   final dir = await _ensureLeadDir();
   if (dir == null) return;
   final cached = File('$dir${Platform.pathSeparator}background.img');
-  if (cached.existsSync()) leadBackground.value = cached;
+  if (cached.existsSync()) await _showBackground(cached);
+  final client = http.Client();
   try {
-    final r = await http
-        .get(Uri.parse(kLeadBgManifest))
-        .timeout(const Duration(seconds: 10));
-    if (r.statusCode != 200 || r.bodyBytes.length > 64 * 1024) return;
-    final j = jsonDecode(utf8.decode(r.bodyBytes));
+    final body = await _fetchLimited(client, kLeadBgManifest, 64 * 1024);
+    if (body == null) return;
+    final j = jsonDecode(utf8.decode(body));
     final images = (j is Map ? j['images'] : null);
     if (images is! List || images.isEmpty) return;
     final urls = images.whereType<String>().where(_isOurUrl).toList();
     if (urls.isEmpty) return;
     final pick = urls[DateTime.now().day % urls.length];
-    final img = await http.get(Uri.parse(pick)).timeout(const Duration(seconds: 20));
-    final ct = img.headers['content-type'] ?? '';
-    if (img.statusCode != 200 ||
-        !(ct.startsWith('image/jpeg') ||
-            ct.startsWith('image/png') ||
-            ct.startsWith('image/webp')) ||
-        img.bodyBytes.isEmpty ||
-        img.bodyBytes.length > _kLeadBgMaxBytes) {
-      return;
-    }
+    final img = await _fetchLimited(client, pick, _kLeadBgMaxBytes);
+    if (img == null || !_looksLikeImage(img)) return;
     final tmp = File('${cached.path}.part');
-    await tmp.writeAsBytes(img.bodyBytes, flush: true);
+    await tmp.writeAsBytes(img, flush: true);
     await tmp.rename(cached.path);
-    leadBackground.value = null;
-    leadBackground.value = cached;
+    await _showBackground(cached);
   } catch (e) {
     debugPrint('Lead Desk: background not updated: $e');
+  } finally {
+    client.close();
   }
 }
 
@@ -176,38 +238,35 @@ Widget leadBackgroundLayer({required Widget child}) {
   return ValueListenableBuilder<File?>(
     valueListenable: leadBackground,
     builder: (context, file, _) {
-      final dark = Theme.of(context).brightness == Brightness.dark;
-      final wash = dark
-          ? const [Color(0xE6181C25), Color(0xE6181C25)]
-          : const [Color(0xEBFFFFFF), Color(0xD9FFFFFF)];
+      final base = Theme.of(context).scaffoldBackgroundColor;
       return Stack(
         fit: StackFit.expand,
         children: [
-          if (file != null)
+          if (file != null) ...[
             Image.file(file,
-                key: ValueKey(file.lastModifiedSync().millisecondsSinceEpoch),
+                key: ValueKey(_bgStamp),
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
-                errorBuilder: (_, __, ___) => const SizedBox.shrink())
-          else
+                errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [base.withOpacity(0.92), base.withOpacity(0.82)],
+                ),
+              ),
+            ),
+          ] else
             const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [Color(0x26CF4DB8), Color(0x26E37F78)],
+                  colors: [Color(0x1FCF4DB8), Color(0x1FE37F78)],
                 ),
               ),
             ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: wash,
-              ),
-            ),
-          ),
           child,
         ],
       );

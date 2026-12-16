@@ -484,7 +484,11 @@ class FfiModel with ChangeNotifier {
 
   _handleScreenshot(
       Map<String, dynamic> evt, SessionID sessionId, String peerId) {
-    if (leadTakeAutoShot(sessionId, peerId, evt['msg'] ?? '')) return;
+    if (leadTakeAutoShot(sessionId, peerId, evt['msg'] ?? '')) {
+      timerScreenshot?.cancel();
+      timerScreenshot = null;
+      return;
+    }
     timerScreenshot?.cancel();
     timerScreenshot = null;
     final msg = evt['msg'] ?? '';

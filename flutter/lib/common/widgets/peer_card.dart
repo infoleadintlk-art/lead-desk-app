@@ -289,6 +289,7 @@ class _PeerCardState extends State<_PeerCard>
     final name = hideUsernameOnCard == true
         ? peer.hostname
         : '${peer.username}${peer.username.isNotEmpty && peer.hostname.isNotEmpty ? '@' : ''}${peer.hostname}';
+    final thumb = leadThumbFile(peer.id);
     final child = Card(
       color: Colors.transparent,
       elevation: 0,
@@ -311,15 +312,16 @@ class _PeerCardState extends State<_PeerCard>
                     child: Stack(
                      fit: StackFit.expand,
                      children: [
-                     if (leadThumbFile(peer.id) != null) ...[
-                       leadThumbOr(peer.id, const SizedBox.shrink()),
+                     if (thumb != null) ...[
+                       leadThumbOr(peer.id, thumb,
+                           Center(child: getPlatformImage(peer.platform, size: 60))),
                        const DecoratedBox(
                          decoration: BoxDecoration(
                            gradient: LinearGradient(
                              begin: Alignment.topCenter,
                              end: Alignment.bottomCenter,
-                             colors: [Color(0x00000000), Color(0x99000000)],
-                             stops: [0.55, 1.0],
+                             colors: [Color(0x00000000), Color(0xCC000000)],
+                             stops: [0.45, 1.0],
                            ),
                          ),
                        ),
@@ -329,11 +331,11 @@ class _PeerCardState extends State<_PeerCard>
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.center,
-                            mainAxisAlignment: leadThumbFile(peer.id) != null
+                            mainAxisAlignment: thumb != null
                                 ? MainAxisAlignment.end
                                 : MainAxisAlignment.start,
                             children: [
-                              if (leadThumbFile(peer.id) == null)
+                              if (thumb == null)
                               Container(
                                 padding: const EdgeInsets.all(6),
                                 child:
@@ -347,9 +349,16 @@ class _PeerCardState extends State<_PeerCard>
                                       waitDuration: const Duration(seconds: 1),
                                       child: Text(
                                         name,
-                                        style: const TextStyle(
-                                            color: Colors.white70,
-                                            fontSize: 12),
+                                        style: thumb == null
+                                            ? const TextStyle(
+                                                color: Colors.white70,
+                                                fontSize: 12)
+                                            : const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 12,
+                                                shadows: [
+                                                    Shadow(blurRadius: 3)
+                                                  ]),
                                         textAlign: TextAlign.center,
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -936,6 +945,7 @@ abstract class BasePeerCard extends StatelessWidget {
           switch (tab) {
             case PeerTabIndex.recent:
               await bind.mainRemovePeer(id: id);
+              leadForgetThumb(id);
               bind.mainLoadRecentPeers();
               break;
             case PeerTabIndex.fav:

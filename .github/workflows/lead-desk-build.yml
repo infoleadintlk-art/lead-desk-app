@@ -312,7 +312,7 @@ jobs:
           # read by load_custom_client() from Contents/Resources on macOS
           cp ./lead-desk/custom.txt "$APP/Contents/Resources/custom.txt"
           # renaming and adding a file break the build's seal; seal again (ad-hoc, no Apple account)
-          codesign --force --deep --sign - --preserve-metadata=entitlements,requirements,flags,runtime "$APP"
+          codesign --force --deep --sign - --preserve-metadata=entitlements,flags,runtime "$APP"
           codesign -dv --verbose=4 "$APP" 2>&1 | tee /tmp/cs.txt; grep -q "runtime" /tmp/cs.txt
           codesign --verify --deep --strict --verbose=2 "$APP"
           cmp ./lead-desk/custom.txt "$APP/Contents/Resources/custom.txt"

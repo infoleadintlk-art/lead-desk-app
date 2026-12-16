@@ -109,6 +109,9 @@ jobs:
         with:
           version: ${{ env.LLVM_VERSION }}
 
+      - name: Install unzip (needed by flutter-action v2.12.0, missing on current Windows images)
+        run: choco install unzip -y --no-progress
+
       - name: Install flutter
         uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225 # v2.12.0
         with:
@@ -222,7 +225,7 @@ jobs:
   macos:
     if: ${{ inputs.platform != 'windows' }}
     needs: [generate-bridge, dart-check]
-    runs-on: ${{ inputs.mac_arch == 'x86_64' && 'macos-26-intel' || 'macos-26' }}
+    runs-on: ${{ inputs.mac_arch == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 180
     env:
       MAC_ARCH: ${{ inputs.mac_arch }}

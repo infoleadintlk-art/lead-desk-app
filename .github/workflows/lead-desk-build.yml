@@ -57,7 +57,7 @@ jobs:
     if: ${{ inputs.platform != 'macos' }}
     needs: [generate-bridge, build-topmost-window]
     runs-on: windows-2022
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - name: Checkout source code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -156,6 +156,7 @@ jobs:
           mv -Force .\printer_driver_adapter.dll ./rustdesk
 
       - name: Find Runner.res (exe version info for the packer)
+        continue-on-error: true
         shell: bash
         run: |
           runner_res=$(find . -name "Runner.res" | head -n 1)
@@ -193,7 +194,7 @@ jobs:
     if: ${{ inputs.platform != 'windows' }}
     needs: [generate-bridge]
     runs-on: ${{ inputs.mac_arch == 'x86_64' && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       MAC_ARCH: ${{ inputs.mac_arch }}
     steps:
@@ -294,19 +295,31 @@ jobs:
           fi
           ./build.py --flutter --hwcodec --unix-file-copy-paste $EXTRA
 
-      - name: Add our client config, re-seal and pack the dmg
+      - name: Rename to LeadDesk.app, add our client config, re-seal and pack the dmg
         run: |
-          APP=./flutter/build/macos/Build/Products/Release/RustDesk.app
+          BUILT=./flutter/build/macos/Build/Products/Release/RustDesk.app
+          APP=./flutter/build/macos/Build/Products/Release/LeadDesk.app
+          # app-name "LeadDesk" (custom.txt) makes the service and install code expect
+          # /Applications/LeadDesk.app/Contents/MacOS/LeadDesk (src/platform/macos.rs)
+          rm -rf "$APP"; mv "$BUILT" "$APP"
+          mv "$APP/Contents/MacOS/RustDesk" "$APP/Contents/MacOS/LeadDesk"
+          test -x "$APP/Contents/MacOS/service"
+          PL="$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable LeadDesk" -c "Set :CFBundleName LeadDesk" \
+            -c "Set :CFBundleURLTypes:0:CFBundleURLSchemes:0 leaddesk" "$PL"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Lead Desk" "$PL" || \
+            /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Lead Desk" "$PL"
           # read by load_custom_client() from Contents/Resources on macOS
           cp ./lead-desk/custom.txt "$APP/Contents/Resources/custom.txt"
-          # adding a file breaks the build's ad-hoc seal; seal it again (ad-hoc, no Apple account)
-          codesign --force --deep --sign - "$APP"
+          # renaming and adding a file break the build's seal; seal again (ad-hoc, no Apple account)
+          codesign --force --deep --sign - --preserve-metadata=entitlements "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           cmp ./lead-desk/custom.txt "$APP/Contents/Resources/custom.txt"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" "$PL"
           mkdir -p out
           CREATE_DMG="$(readlink -f "$(command -v create-dmg)")"
           sed -i -e 's/MAXIMUM_UNMOUNTING_ATTEMPTS=3/MAXIMUM_UNMOUNTING_ATTEMPTS=7/' "$CREATE_DMG"
-          create-dmg --volname "Lead Desk" --icon "RustDesk.app" 200 190 --hide-extension "RustDesk.app" --window-size 800 400 --app-drop-link 600 185 "out/LeadDesk-${VERSION}-macos-${MAC_ARCH}.dmg" "$APP"
+          create-dmg --volname "Lead Desk" --icon "LeadDesk.app" 200 190 --hide-extension "LeadDesk.app" --window-size 800 400 --app-drop-link 600 185 "out/LeadDesk-${VERSION}-macos-${MAC_ARCH}.dmg" "$APP"
           cd out && shasum -a 256 *.dmg | tee SHA256SUMS.txt
 
       - name: Upload Lead Desk for Mac

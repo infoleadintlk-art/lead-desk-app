@@ -249,16 +249,16 @@ class MyTheme {
   MyTheme._();
 
   static const Color grayBg = Color(0xFFEFEFF2);
-  static const Color accent = Color(0xFF2C6BE8); // Lead Desk accent (design)
-  static const Color accent50 = Color(0x772C6BE8);
-  static const Color accent80 = Color(0xAA2C6BE8);
+  static const Color accent = Color(0xFFCF4DB8); // Lead Desk accent: pink of the pink-coral gradient (design)
+  static const Color accent50 = Color(0x77CF4DB8);
+  static const Color accent80 = Color(0xAACF4DB8);
   static const Color canvasColor = Color(0xFF212121);
   static const Color border = Color(0xFFCCCCCC);
-  static const Color idColor = Color(0xFF1F55C4);
+  static const Color idColor = Color(0xFFB93D9F);
   static const Color darkGray = Color.fromARGB(255, 148, 148, 148);
   static const Color cmIdColor = Color(0xFF21790B);
   static const Color dark = Colors.black87;
-  static const Color button = Color(0xFF2C6BE8);
+  static const Color button = Color(0xFFCF4DB8);
   static const Color hoverBorder = Color(0xFF999999);
 
   // ListTile

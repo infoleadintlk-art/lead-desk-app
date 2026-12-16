@@ -1,6 +1,7 @@
 import 'package:bot_toast/bot_toast.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/common/lead_desk.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/consts.dart';
@@ -307,12 +308,32 @@ class _PeerCardState extends State<_PeerCard>
                 Expanded(
                   child: Container(
                     color: str2color('${peer.id}${peer.platform}', 0x7f),
-                    child: Row(
+                    child: Stack(
+                     fit: StackFit.expand,
+                     children: [
+                     if (leadThumbFile(peer.id) != null) ...[
+                       leadThumbOr(peer.id, const SizedBox.shrink()),
+                       const DecoratedBox(
+                         decoration: BoxDecoration(
+                           gradient: LinearGradient(
+                             begin: Alignment.topCenter,
+                             end: Alignment.bottomCenter,
+                             colors: [Color(0x00000000), Color(0x99000000)],
+                             stops: [0.55, 1.0],
+                           ),
+                         ),
+                       ),
+                     ],
+                     Row(
                       children: [
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.center,
+                            mainAxisAlignment: leadThumbFile(peer.id) != null
+                                ? MainAxisAlignment.end
+                                : MainAxisAlignment.start,
                             children: [
+                              if (leadThumbFile(peer.id) == null)
                               Container(
                                 padding: const EdgeInsets.all(6),
                                 child:
@@ -358,6 +379,8 @@ class _PeerCardState extends State<_PeerCard>
                           ).paddingOnly(top: 4.0, left: 4.0, right: 4.0),
                         ),
                       ],
+                    ),
+                     ],
                     ),
                   ),
                 ),

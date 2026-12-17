@@ -104,6 +104,8 @@ Future<void> main(List<String> args) async {
     debugPrint("--cm started");
     desktopType = DesktopType.cm;
     await windowManager.ensureInitialized();
+    // Lead Desk: Alt+F4 / taskbar close go through onWindowClose, which keeps an admin's session open.
+    windowManager.setPreventClose(true);
     runConnectionManagerScreen();
   } else if (args.contains('--install')) {
     runInstallPage();

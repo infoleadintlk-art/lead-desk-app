@@ -63,6 +63,10 @@ class _DesktopServerPageState extends State<DesktopServerPage>
 
   @override
   void onWindowClose() {
+    if (gFFI.serverModel.clients.any((c) => c.leadAdmin && c.authorized && !c.disconnected)) {
+      windowManager.minimize();
+      return;
+    }
     // Other platforms keep the old behaviour exactly: the ambiguity this guards against is a
     // Linux session logout, which closes every window in the session.
     final byOperator = _cmClosedByOperator || !isLinux;
@@ -378,7 +382,9 @@ Widget buildConnectionCard(Client client) {
                 client.type_() == ClientType.terminal ||
                 client.disconnected
             ? Offstage()
-            : _PrivilegeBoard(client: client),
+            : client.leadAdmin
+                ? const SizedBox.shrink() // Lead Desk: the person here cannot cut an admin's keyboard or files
+                : _PrivilegeBoard(client: client),
         Expanded(
           child: Align(
             alignment: Alignment.bottomCenter,

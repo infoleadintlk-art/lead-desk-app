@@ -547,6 +547,7 @@ class ServerModel with ChangeNotifier {
             return;
           }
           _clients[index].authorized = true;
+          _clients[index].leadAdmin = client.leadAdmin;
           _clients[index].privacyMode = client.privacyMode;
         }
       } else {
@@ -857,7 +858,9 @@ class Client {
     privacyMode = json['privacy_mode'] ?? privacyMode;
     disconnected = json['disconnected'];
     fromSwitch = json['from_switch'];
-    leadAdmin = json['lead_admin'] ?? false;
+    // a client PC (invite code) keeps the right to end any session on its own computer
+    leadAdmin = (json['lead_admin'] ?? false) &&
+        bind.mainGetLocalOption(key: 'lead-invite-remove').isEmpty;
     inVoiceCall = json['in_voice_call'];
     incomingVoiceCall = json['incoming_voice_call'];
   }

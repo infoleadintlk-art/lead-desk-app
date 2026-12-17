@@ -2634,10 +2634,11 @@ connect(BuildContext context, String id,
   if (isDesktop) {
     if (desktopType == DesktopType.main) {
       // Lead Desk: admins get the PC's password from Lead SaaS (asked only by an admin, logged there).
+      final typed = password != null;
       if (password == null && !isFileTransfer && !isTcpTunneling && !isRDP) {
         password = await LeadSaas.I.passwordFor(id);
       }
-      leadNoteMethod(id, password != null ? 'password' : 'accept');
+      leadNoteMethod(id, password == null ? 'accept' : typed ? 'temp_password' : 'password');
       await connectMainDesktop(
         id,
         loginMethod: loginMethod,

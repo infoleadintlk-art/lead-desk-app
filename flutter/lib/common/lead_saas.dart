@@ -27,7 +27,7 @@ const String _kKey = 'lead-device-key';
 const String _kName = 'lead-device-name';
 const String _kInviteToken = 'lead-invite-remove';
 
-Future<Map<String, dynamic>> _rpc(String fn, Map<String, dynamic> args) async {
+Future<Map<String, dynamic>> _rpc(String fn, Map<String, dynamic> args, {int seconds = 15}) async {
   try {
     final r = await http
         .post(Uri.parse('$kLeadApi$fn'),
@@ -37,7 +37,7 @@ Future<Map<String, dynamic>> _rpc(String fn, Map<String, dynamic> args) async {
               'Content-Type': 'application/json',
             },
             body: jsonEncode(args))
-        .timeout(const Duration(seconds: 15));
+        .timeout(Duration(seconds: seconds));
     if (r.statusCode != 200) return {'ok': false, 'code': 'http_${r.statusCode}'};
     final d = jsonDecode(utf8.decode(r.bodyBytes));
     if (d is Map<String, dynamic>) return d;
@@ -72,9 +72,9 @@ class LeadSaas {
 
   String get _key => bind.mainGetLocalOption(key: _kKey);
 
-  Future<Map<String, dynamic>> dev(String action, [Map<String, dynamic> args = const {}]) async {
+  Future<Map<String, dynamic>> dev(String action, [Map<String, dynamic> args = const {}, int seconds = 15]) async {
     if (_key.length != 64) return {'ok': false, 'code': 'not_linked'};
-    final r = await _rpc('leaddesk_dev', {'_ld_id': await myId(), '_token': _key, '_action': action, '_args': args});
+    final r = await _rpc('leaddesk_dev', {'_ld_id': await myId(), '_token': _key, '_action': action, '_args': args}, seconds: seconds);
     if (r['code'] == 'not_linked') _forget();
     return r;
   }
@@ -124,6 +124,12 @@ class LeadSaas {
     if (r['ok'] != true) return;
     final pw = r['password'] as String?;
     final exp = DateTime.tryParse((r['expires_at'] as String?) ?? '');
+    if (pw != null && bind.mainGetOptionSync(key: 'lead-temp-burned') == pw) {
+      // 10 wrong tries ended it on this computer: end it in Lead SaaS too instead of putting it back
+      await dev('temp_end');
+      tempPw.value = null;
+      return;
+    }
     if (pw == null || exp == null || !RegExp(r'^[A-Z2-9]{3}-[A-Z2-9]{3}$').hasMatch(pw)) {
       if (bind.mainGetOptionSync(key: 'lead-temp-pw').isNotEmpty) {
         await bind.mainSetOption(key: 'lead-temp-pw', value: '');
@@ -157,36 +163,44 @@ class LeadSaas {
     await tick();
   }
 
-  /// Opens Lead SaaS in the browser and waits (up to 10 minutes) for the person to press Link.
+  String? _nonce;
+
+  /// Step 1: opens Lead SaaS in the browser; the person presses Link there and gets a code.
   Future<String?> link() async {
-    if (linking.value) return null;
+    final id = await myId();
+    _nonce = _random(32);
+    final host = Platform.localHostname;
+    final p = Platform.isMacOS ? 'macos' : Platform.isWindows ? 'windows' : 'linux';
+    final url = Uri.parse('$kLeadSite/dashboard/leaddesk-link').replace(queryParameters: {'id': id, 'n': _nonce!, 'h': host, 'p': p});
+    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) return 'Could not open the browser';
     linking.value = true;
-    try {
-      final id = await myId();
-      final nonce = _random(32);
-      final host = Platform.localHostname;
-      final p = Platform.isMacOS ? 'macos' : Platform.isWindows ? 'windows' : 'linux';
-      final url = Uri.parse('$kLeadSite/dashboard/leaddesk-link').replace(queryParameters: {'id': id, 'n': nonce, 'h': host, 'p': p});
-      if (!await launchUrl(url, mode: LaunchMode.externalApplication)) return 'Could not open the browser';
-      final until = DateTime.now().add(const Duration(minutes: 10));
-      while (DateTime.now().isBefore(until) && linking.value) {
-        await Future.delayed(const Duration(seconds: 3));
-        final r = await _rpc('leaddesk_link_take', {'_ld_id': id, '_nonce': nonce});
-        if (r['ok'] == true && r['token'] is String) {
-          bind.mainSetLocalOption(key: _kKey, value: r['token'] as String);
-          name.value = (r['name'] as String?) ?? 'Lead SaaS';
-          bind.mainSetLocalOption(key: _kName, value: name.value!);
-          admin.value = r['admin'] == true;
-          unawaited(tick());
-          return null;
-        }
-        if (r['ok'] == false && r['code'] == 'taken') return 'This Lead Desk ID belongs to someone else. Ask IT.';
-      }
-      return linking.value ? 'Link was not pressed in 10 minutes' : null;
-    } finally {
-      linking.value = false;
-    }
+    return 'Press Link in Lead SaaS, then type the code it shows here.';
   }
+
+  /// Step 2: the code from the Lead SaaS page (someone who sent you a link never sees it).
+  Future<String?> finishLink(String code) async {
+    if (_nonce == null) return 'Press Sign in with Lead SaaS first.';
+    final r = await _rpc('leaddesk_link_take', {'_ld_id': await myId(), '_nonce': _nonce, '_code': code});
+    if (r['ok'] == true && r['token'] is String) {
+      bind.mainSetLocalOption(key: _kKey, value: r['token'] as String);
+      name.value = (r['name'] as String?) ?? 'Lead SaaS';
+      bind.mainSetLocalOption(key: _kName, value: name.value!);
+      admin.value = r['admin'] == true;
+      _nonce = null;
+      linking.value = false;
+      unawaited(tick());
+      return null;
+    }
+    return const {
+          'wrong_code': 'That code is wrong. Check it (3 wrong codes end the link).',
+          'not_linked_yet': 'Press Link in Lead SaaS first, or start again: the link lasts 10 minutes.',
+          'taken': 'This Lead Desk ID belongs to someone else. Ask IT.',
+          'bad_code': 'The code has 8 letters and numbers, like K7MQ-4XRA.',
+        }[r['code']] ??
+        'Could not sign in right now.';
+  }
+
+  void cancelLink() { _nonce = null; linking.value = false; }
 
   Future<void> signOut() async {
     await dev('unlink');
@@ -196,7 +210,8 @@ class LeadSaas {
   /// Admins: this PC's password, filled in when connecting. null = ask the usual way.
   Future<String?> passwordFor(String id) async {
     if (!admin.value) return null;
-    final r = await dev('password_for_id', {'target': id.replaceAll(' ', '')});
+    // short wait: a slow or offline Lead SaaS must not hold up connecting (then the password is asked as usual)
+    final r = await dev('password_for_id', {'target': id.replaceAll(' ', '')}, 3);
     if (r['ok'] == true && r['password'] is String) return r['password'] as String;
     if (r['code'] == 'admin_expired') admin.value = false;
     return null;
@@ -245,7 +260,10 @@ class LeadSaas {
 
   Future<void> removeInvite() async {
     final tok = bind.mainGetLocalOption(key: _kInviteToken);
-    if (tok.isNotEmpty) await _rpc('leaddesk_outside_remove', {'_ld_id': await myId(), '_token': tok});
+    if (tok.isEmpty) return;
+    final r = await _rpc('leaddesk_outside_remove', {'_ld_id': await myId(), '_token': tok});
+    // only a removal Lead SaaS confirmed clears the password (an office PC's password is never touched)
+    if (r['ok'] != true) return;
     await bind.mainSetPermanentPasswordWithResult(password: '');
     bind.mainSetLocalOption(key: _kInviteToken, value: '');
     invited.value = false;
@@ -261,6 +279,7 @@ class LeadSaasPanel extends StatefulWidget {
 
 class _LeadSaasPanelState extends State<LeadSaasPanel> {
   final _invite = TextEditingController();
+  final _code = TextEditingController();
   String? _msg;
   bool _busy = false;
   final s = LeadSaas.I;
@@ -288,10 +307,14 @@ class _LeadSaasPanelState extends State<LeadSaasPanel> {
           if (who == null) ...[
             ValueListenableBuilder<bool>(
               valueListenable: s.linking,
-              builder: (_, linking, __) => ElevatedButton(
-                onPressed: linking || _busy ? null : () => _run(s.link),
-                child: Text(linking ? 'Waiting for Lead SaaS…' : 'Sign in with Lead SaaS'),
-              ),
+              builder: (_, linking, __) => linking
+                  ? Row(children: [
+                      Expanded(child: TextField(controller: _code, style: small, decoration: const InputDecoration(isDense: true, hintText: 'Code from Lead SaaS'))),
+                      IconButton(tooltip: 'Sign in', icon: const Icon(Icons.arrow_forward, size: 18),
+                          onPressed: _busy ? null : () => _run(() => s.finishLink(_code.text))),
+                      IconButton(tooltip: 'Cancel', icon: const Icon(Icons.close, size: 16), onPressed: () { s.cancelLink(); setState(() => _msg = null); }),
+                    ])
+                  : ElevatedButton(onPressed: _busy ? null : () => _run(s.link), child: const Text('Sign in with Lead SaaS')),
             ),
             const SizedBox(height: 8),
             ValueListenableBuilder<bool>(
@@ -456,7 +479,11 @@ Future<void> leadSessionOpened(String id) async {
   if (_leadSessions.containsKey(k)) return;
   _leadSessions[k] = null;
   final m = bind.mainGetLocalOption(key: 'lead-method-$k');
-  _leadSessions[k] = await LeadSaas.I.sessionStart(k, m == 'password' ? 'password' : 'accept');
+  int? s;
+  if (m == 'password' || m == 'temp_password') s = await LeadSaas.I.sessionStart(k, m);
+  // a method the server cannot confirm is still logged, as an accepted connection
+  s ??= await LeadSaas.I.sessionStart(k, 'accept');
+  _leadSessions[k] = s;
 }
 
 void leadIdleClosing(String id) => _leadIdle.add(id.replaceAll(' ', ''));

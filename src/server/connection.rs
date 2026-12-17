@@ -195,6 +195,8 @@ lazy_static::lazy_static! {
     // decayed in `check_id_whitelist` and cleared on auth, never on a bare id match.
     static ref LOGIN_FAILURES: [Arc::<Mutex<HashMap<String, (i32, i32, i32)>>>; 3] = Default::default();
     static ref SESSIONS: Arc::<Mutex<HashMap<SessionKey, Session>>> = Default::default();
+    static ref LEAD_TEMP_FAILS: Mutex<(String, i32)> = Default::default();
+    static ref LEAD_TEMP_BURNED: Mutex<String> = Default::default();
     static ref ALIVE_CONNS: Arc::<Mutex<Vec<i32>>> = Default::default();
     pub static ref AUTHED_CONNS: Arc::<Mutex<Vec<AuthedConn>>> = Default::default();
     pub static ref CONTROL_PERMISSIONS_ARRAY: Arc::<Mutex<Vec<(i32, ControlPermissions)>>> = Default::default();
@@ -2750,40 +2752,58 @@ impl Connection<'_> {
     }
 
     // Lead Desk 1-hour password (owner 2026-12-16): made in Lead SaaS by this computer's owner and put here by
-    // the owner's own Lead Desk app as the options lead-temp-pw / lead-temp-until (unix seconds). Accepted only
-    // until that time; 10 wrong tries in a row wipe it.
-    fn validate_lead_temp_password(&self) -> bool {
-        lazy_static::lazy_static! {
-            static ref LEAD_FAILS: Mutex<(String, i32)> = Mutex::new((String::new(), 0));
-        }
+    // the owner's own Lead Desk app as the options lead-temp-pw / lead-temp-until (unix seconds). Only the exact
+    // shape ABC-DEF, at most one hour ahead, and never a value burned by 10 wrong tries in a row.
+    fn lead_temp_password() -> Option<String> {
         let pw = Config::get_option("lead-temp-pw");
-        if pw.len() < 6 {
-            return false;
+        let shape = pw.len() == 7
+            && pw.chars().enumerate().all(|(i, c)| {
+                if i == 3 {
+                    c == '-'
+                } else {
+                    c.is_ascii_uppercase() || ('2'..='9').contains(&c)
+                }
+            });
+        if !shape
+            || LEAD_TEMP_BURNED.lock().unwrap().as_str() == pw.as_str()
+            || Config::get_option("lead-temp-burned") == pw
+        {
+            return None;
         }
         let until = Config::get_option("lead-temp-until").parse::<u64>().unwrap_or(0);
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(u64::MAX);
-        if now >= until {
-            Config::set_option("lead-temp-pw".to_owned(), "".to_owned());
-            return false;
+        if now >= until || until > now.saturating_add(3660) {
+            return None;
         }
-        let ok = self.validate_password_plain(&pw);
-        let mut st = LEAD_FAILS.lock().unwrap();
+        Some(pw)
+    }
+
+    fn validate_lead_temp_password(&self) -> bool {
+        match Self::lead_temp_password() {
+            Some(pw) => self.validate_password_plain(&pw),
+            None => false,
+        }
+    }
+
+    // Counted only when the whole password login failed, so admins' correct logins never count.
+    fn lead_temp_login_failed() {
+        let Some(pw) = Self::lead_temp_password() else {
+            return;
+        };
+        let mut st = LEAD_TEMP_FAILS.lock().unwrap();
         if st.0 != pw {
             *st = (pw.clone(), 0);
         }
-        if ok {
-            st.1 = 0;
-        } else {
-            st.1 += 1;
-            if st.1 >= 10 {
-                Config::set_option("lead-temp-pw".to_owned(), "".to_owned());
-                *st = (String::new(), 0);
-            }
+        st.1 += 1;
+        if st.1 >= 10 {
+            *LEAD_TEMP_BURNED.lock().unwrap() = pw.clone();
+            Config::set_option("lead-temp-burned".to_owned(), pw);
+            Config::set_option("lead-temp-pw".to_owned(), "".to_owned());
+            *st = (String::new(), 0);
         }
-        ok
     }
 
     fn validate_password(&mut self, allow_permanent_password: bool) -> bool {
@@ -3214,7 +3234,9 @@ impl Connection<'_> {
                     && is_logon();
 
             if (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
-                || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()
+                || password::approve_mode() == ApproveMode::Both
+                    && !password::has_valid_password()
+                    && Self::lead_temp_password().is_none()
             {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 if should_use_terminal_os_login_scope(self.terminal, &lr.os_login.username) {
@@ -3253,6 +3275,7 @@ impl Connection<'_> {
                 if !self.validate_password(allow_logon_screen_password) {
                     self.update_failure_with_scope(failure, false, 0, FailureScope::Default);
                     self.check_update_temporary_password(false);
+                    Self::lead_temp_login_failed();
                     self.send_login_error(crate::client::LOGIN_MSG_PASSWORD_WRONG)
                         .await;
                     self.try_start_cm(lr.my_id, lr.my_name, false);

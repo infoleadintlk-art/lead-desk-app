@@ -826,6 +826,8 @@ class Client {
   bool privacyMode = false;
   bool disconnected = false;
   bool fromSwitch = false;
+  // Lead Desk: an admin signed in with this PC's permanent password; only the admin ends it.
+  bool leadAdmin = false;
   bool inVoiceCall = false;
   bool incomingVoiceCall = false;
 
@@ -855,6 +857,7 @@ class Client {
     privacyMode = json['privacy_mode'] ?? privacyMode;
     disconnected = json['disconnected'];
     fromSwitch = json['from_switch'];
+    leadAdmin = json['lead_admin'] ?? false;
     inVoiceCall = json['in_voice_call'];
     incomingVoiceCall = json['incoming_voice_call'];
   }
@@ -880,6 +883,7 @@ class Client {
     data['privacy_mode'] = privacyMode;
     data['disconnected'] = disconnected;
     data['from_switch'] = fromSwitch;
+    data['lead_admin'] = leadAdmin;
     data['in_voice_call'] = inVoiceCall;
     data['incoming_voice_call'] = incomingVoiceCall;
     return data;

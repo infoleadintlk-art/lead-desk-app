@@ -15,6 +15,7 @@ import '../../common.dart';
 import '../../common/widgets/dialog.dart';
 import '../../common/widgets/toolbar.dart';
 import '../../common/lead_desk.dart';
+import '../../common/lead_saas.dart';
 import '../../models/model.dart';
 import '../../models/input_model.dart';
 import '../../models/platform_model.dart';
@@ -162,6 +163,7 @@ class _RemotePageState extends State<RemotePage>
     Get.put<FFI>(_ffi, tag: widget.id);
     _ffi.imageModel.addCallbackOnFirstImage((String peerId) {
       leadScheduleThumb(_ffi);
+      leadSessionOpened(widget.id);
       _ffi.canvasModel.activateLocalCursor();
       showKBLayoutTypeChooserIfNeeded(
           _ffi.ffiModel.pi.platform, _ffi.dialogManager);
@@ -655,6 +657,7 @@ class _RemotePageState extends State<RemotePage>
   @override
   Future<void> dispose() async {
     final closeSession = closeSessionOnDispose.remove(widget.id) ?? true;
+    if (closeSession) leadSessionClosed(widget.id);
 
     // https://github.com/flutter/flutter/issues/64935
     if (isMacOS) {
@@ -846,7 +849,10 @@ class _RemotePageState extends State<RemotePage>
           ChangeNotifierProvider.value(value: _ffi.cursorModel),
           ChangeNotifierProvider.value(value: _ffi.canvasModel),
           ChangeNotifierProvider.value(value: _ffi.recordingModel),
-        ], child: buildBody(context)));
+        ], child: LeadIdleGuard(
+            peerId: widget.id,
+            onIdleClose: () { leadIdleClosing(widget.id); closeConnection(id: widget.id); },
+            child: buildBody(context))));
   }
 
   void enterView(PointerEnterEvent evt) {

@@ -335,6 +335,11 @@ class ConnectionManagerState extends State<ConnectionManager>
   }
 
   Future<bool> handleWindowCloseButton() async {
+    // Lead Desk: an admin's session is ended only by the admin; the window just goes out of the way.
+    if (gFFI.serverModel.clients.any((c) => c.leadAdmin && c.authorized && !c.disconnected)) {
+      windowManager.minimize();
+      return false;
+    }
     var tabController = gFFI.serverModel.tabController;
     final connLength = tabController.length;
     if (connLength <= 1) {
@@ -1034,6 +1039,7 @@ class _CmControlPanel extends StatelessWidget {
             textColor: Colors.white,
           ),
         ),
+        if (!client.leadAdmin)
         Row(
           children: [
             Expanded(
@@ -1195,6 +1201,7 @@ class _CmControlPanel extends StatelessWidget {
   }
 
   void handleDisconnect() {
+    if (client.leadAdmin && client.authorized) return; // Lead Desk: only the admin ends an admin session
     bind.cmCloseConnection(connId: client.id);
   }
 

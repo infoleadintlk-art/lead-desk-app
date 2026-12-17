@@ -29,3 +29,16 @@ Public key: see `src/common.rs`.
 - Windows exe metadata: product "Lead Desk".
 - Upstream image files (png/svg) that the first import missed because of `.gitignore` are now tracked.
 - Only one workflow can run: `lead-desk-build.yml`, by hand. All push/PR/schedule workflows were removed.
+
+## Build 4 (2026-12-17, phase 3)
+- New custom-client signing key; public key `/AyyLVagY22dVscwb14CmtmgYF3WC9fEUI9hY3FELEY=` (private key never saved).
+- `approve-mode` both: admins connect with the PC's password, staff ask and the other person Accepts.
+- `view_style` adaptive is now an override (always fills the window).
+- Windows: the main exe is packed as `LeadDesk.exe` (RustDesk's installer never renames it).
+- Admin sessions (permanent password) send `lead_admin` to the connection window: no Disconnect button and the
+  window only minimises (`src/ipc.rs`, `src/ui_cm_interface.rs`, `server_page.dart`).
+- Lead SaaS 1-hour password: options `lead-temp-pw` / `lead-temp-until`, accepted until that time, 10 wrong
+  tries wipe it (`validate_lead_temp_password` in `src/server/connection.rs`).
+- `flutter/lib/common/lead_saas.dart`: "Sign in with Lead SaaS" (browser link, device key), admin password
+  autofill on connect, requests + 1-hour passwords, invite code for client PCs, connection log, idle check
+  (20 minutes quiet -> 3 minutes to answer).

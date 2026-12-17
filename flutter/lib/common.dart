@@ -46,6 +46,7 @@ import 'package:flutter_hbb/native/win32.dart'
 import 'package:flutter_hbb/native/common.dart'
     if (dart.library.html) 'package:flutter_hbb/web/common.dart';
 import 'package:flutter_hbb/utils/http_service.dart' as http;
+import 'common/lead_saas.dart';
 
 final globalKey = GlobalKey<NavigatorState>();
 final navigationBarKey = GlobalKey();
@@ -2632,6 +2633,11 @@ connect(BuildContext context, String id,
 
   if (isDesktop) {
     if (desktopType == DesktopType.main) {
+      // Lead Desk: admins get the PC's password from Lead SaaS (asked only by an admin, logged there).
+      if (password == null && !isFileTransfer && !isTcpTunneling && !isRDP) {
+        password = await LeadSaas.I.passwordFor(id);
+      }
+      leadNoteMethod(id, password != null ? 'password' : 'accept');
       await connectMainDesktop(
         id,
         loginMethod: loginMethod,

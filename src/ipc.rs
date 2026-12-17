@@ -366,6 +366,9 @@ pub enum Data {
         block_input: bool,
         privacy_mode: bool,
         from_switch: bool,
+        // Lead Desk: signed in with this PC's permanent (admin) password -> the person here cannot disconnect it.
+        #[serde(default)]
+        lead_admin: bool,
     },
     ChatMessage {
         text: String,

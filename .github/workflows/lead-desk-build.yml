@@ -70,7 +70,7 @@ jobs:
         working-directory: flutter
         run: |
           flutter pub get --enforce-lockfile
-          flutter analyze --no-fatal-infos --no-fatal-warnings lib/common/lead_desk.dart lib/common/widgets/peer_card.dart lib/main.dart lib/models/model.dart lib/desktop/pages/remote_page.dart lib/desktop/pages/desktop_home_page.dart lib/common.dart
+          flutter analyze --no-fatal-infos --no-fatal-warnings lib/common/lead_desk.dart lib/common/widgets/peer_card.dart lib/main.dart lib/models/model.dart lib/desktop/pages/remote_page.dart lib/desktop/pages/desktop_home_page.dart lib/common.dart lib/common/lead_saas.dart lib/desktop/pages/server_page.dart lib/models/server_model.dart
 
   build-topmost-window:
     if: ${{ inputs.platform != 'macos' }}

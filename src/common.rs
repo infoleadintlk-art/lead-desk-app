@@ -2618,7 +2618,7 @@ pub fn read_custom_client(config: &str) {
         log::error!("Failed to decode custom client config");
         return;
     };
-    const KEY: &str = "TBKCkmAGUUMkJqsTqJCr+dw4jR0qry01RMRJzLuRLpQ=";
+    const KEY: &str = "/AyyLVagY22dVscwb14CmtmgYF3WC9fEUI9hY3FELEY=";
     let Some(pk) = get_rs_pk(KEY) else {
         log::error!("Failed to parse public key of custom client");
         return;

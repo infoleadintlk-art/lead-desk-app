@@ -2504,6 +2504,8 @@ impl Connection<'_> {
             block_input: self.block_input,
             privacy_mode: self.privacy_mode,
             from_switch: self.from_switch,
+            lead_admin: authorized
+                && self.conn_audit_primary_auth == ConnAuditPrimaryAuth::PermanentPassword,
         });
     }
 
@@ -2747,7 +2749,48 @@ impl Connection<'_> {
         state.failures = 0;
     }
 
+    // Lead Desk 1-hour password (owner 2026-12-16): made in Lead SaaS by this computer's owner and put here by
+    // the owner's own Lead Desk app as the options lead-temp-pw / lead-temp-until (unix seconds). Accepted only
+    // until that time; 10 wrong tries in a row wipe it.
+    fn validate_lead_temp_password(&self) -> bool {
+        lazy_static::lazy_static! {
+            static ref LEAD_FAILS: Mutex<(String, i32)> = Mutex::new((String::new(), 0));
+        }
+        let pw = Config::get_option("lead-temp-pw");
+        if pw.len() < 6 {
+            return false;
+        }
+        let until = Config::get_option("lead-temp-until").parse::<u64>().unwrap_or(0);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(u64::MAX);
+        if now >= until {
+            Config::set_option("lead-temp-pw".to_owned(), "".to_owned());
+            return false;
+        }
+        let ok = self.validate_password_plain(&pw);
+        let mut st = LEAD_FAILS.lock().unwrap();
+        if st.0 != pw {
+            *st = (pw.clone(), 0);
+        }
+        if ok {
+            st.1 = 0;
+        } else {
+            st.1 += 1;
+            if st.1 >= 10 {
+                Config::set_option("lead-temp-pw".to_owned(), "".to_owned());
+                *st = (String::new(), 0);
+            }
+        }
+        ok
+    }
+
     fn validate_password(&mut self, allow_permanent_password: bool) -> bool {
+        if self.validate_lead_temp_password() {
+            self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::TemporaryPassword);
+            return true;
+        }
         if password::temporary_enabled() {
             let password = password::temporary_password();
             if self.validate_password_plain(&password) {
